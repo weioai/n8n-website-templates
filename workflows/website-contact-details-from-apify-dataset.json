@@ -1,0 +1,112 @@
+{
+  "name": "Buyer-selected Apify dataset → Website Contact Details Extractor",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "1a9f3e2d-5e89-44c2-88f7-c3f7dd2c0121",
+      "name": "When I click Execute workflow",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [280, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1ed2a1ec-dccf-4e3f-95ae-6d420cf35e01",
+              "name": "datasetId",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "6d57d4de-3c94-4de1-af78-37d10bd55e02",
+              "name": "websiteField",
+              "value": "website",
+              "type": "string"
+            },
+            {
+              "id": "a967d6ee-829d-4b95-98d8-becda0ea5e03",
+              "name": "apifyToken",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2b111c05-1f7a-4963-9e23-f27b9c2d1022",
+      "name": "Buyer configuration (required)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// This guard intentionally prevents any API request until the buyer selects a dataset and supplies their own Apify token.\nconst datasetId = String($json.datasetId || '').trim();\nconst websiteField = String($json.websiteField || '').trim();\nconst apifyToken = String($json.apifyToken || '').trim();\nif (!datasetId) throw new Error('Set datasetId to your source Apify dataset ID before running. No dataset is selected by default.');\nif (!websiteField) throw new Error('Set websiteField to the source field that contains each website URL.');\nif (!apifyToken) throw new Error('Set apifyToken to your Apify API token (prefer an n8n credential before activating a production copy).');\nif (!/^[A-Za-z0-9]{17}$/.test(datasetId)) throw new Error('datasetId must be a 17-character Apify dataset ID.');\nreturn [{ json: { datasetId, websiteField, apifyToken } }];"
+      },
+      "id": "4c22aed3-fc29-4753-8fca-d0a9dc3a1033",
+      "name": "Fail closed until buyer selects source",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/acts/weio~website-contact-details-extractor/runs?token={{ $json.apifyToken }}",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={\"datasetId\": \"{{ $json.datasetId }}\", \"websiteField\": \"{{ $json.websiteField }}\"}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": false
+            }
+          }
+        }
+      },
+      "id": "60e568d4-6e16-4b94-b3ae-f2a90be71044",
+      "name": "Start Website Contact Details Extractor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "content": "## Buyer-selected source only\n\n1. Enter your source Apify dataset ID in **Buyer configuration (required)**.\n2. Set `websiteField` to the field in your dataset that has website URLs (usually `website`).\n3. Add your own Apify API token.\n4. Execute only after reviewing the selected dataset and the actor's $0.003/site price.\n\nThe workflow starts no run on import. Empty required fields stop before an API request.",
+        "height": 300,
+        "width": 440,
+        "color": 5
+      },
+      "id": "7bfe6537-7781-4581-a08d-66ea0a261055",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [490, 20]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When I click Execute workflow": {
+      "main": [[{"node": "Buyer configuration (required)", "type": "main", "index": 0}]]
+    },
+    "Buyer configuration (required)": {
+      "main": [[{"node": "Fail closed until buyer selects source", "type": "main", "index": 0}]]
+    },
+    "Fail closed until buyer selects source": {
+      "main": [[{"node": "Start Website Contact Details Extractor", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "weio_contacts_dataset_v1",
+  "versionId": "cd0b56d5-9ef8-4c09-bc1c-bfd4b21cd066",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
