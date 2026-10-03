@@ -1,0 +1,690 @@
+{
+  "name": "Watch client websites for HTTPS problems from Google Sheets with Slack and email alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "297ffb0d-96a8-489c-af51-a69de85ddd18",
+      "name": "Every Monday 8:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -100
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "6600552c-4f1b-4ac5-9c09-2ec3cfd94874",
+      "name": "When clicking 'Execute workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "260a3300-5adb-4ca9-89d3-cf55c8d19aae",
+              "name": "email_to",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "78ffc332-7e3b-4fef-aacf-0991ec8a49cb",
+              "name": "warn_days",
+              "value": 14,
+              "type": "number"
+            },
+            {
+              "id": "6ddfe94d-a90c-4d8c-bbc5-912199633fef",
+              "name": "critical_days",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "73980ed2-c32b-4608-9060-1332069392d3",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "id": "e7cdcbce-e7da-4ce7-9c5c-eba5ae793db3",
+      "name": "Read websites",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1da5b4f2-7e68-4bf5-ae6d-6d1baaed13c2",
+              "leftValue": "={{ $json.website }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "a89d7739-0712-4c5a-80a9-d2234fdf07a5",
+              "leftValue": "={{ String($json.active || '').toLowerCase() }}",
+              "rightValue": "no",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6b0b1d94-f858-4f14-945e-9ced456fba40",
+      "name": "Active rows",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://weio.ai/api/https-check",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "d",
+              "value": "={{ $json.website }}"
+            }
+          ]
+        },
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 15000
+            }
+          },
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "5f0630fd-16aa-4d7a-a6d3-45bc03883135",
+      "name": "Check HTTPS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns each API answer into one sheet row plus a severity, and compares it with the last run.\nconst s = $('Settings').first().json;\nconst rows = $('Active rows').all();\nreturn $input.all().map((item, i) => {\n  const r = item.json;\n  const row = rows[i] ? rows[i].json : {};\n  const website = String(row.website || r.domain || '').trim();\n  const previous = String(row.https_status || '').trim();\n  let severity = 'ok', status = 'ok', detail = '', expires = '';\n  const problems = [];\n  if (!r.ok) {\n    severity = 'critical';\n    status = 'check failed';\n    detail = r.error || 'The check service gave no answer (address unknown, or the site does not resolve).';\n  } else {\n    const bare = (r.results || []).find(a => !a.host.startsWith('www.')) || {};\n    expires = bare.not_after || '';\n    for (const a of r.results || []) {\n      const daysLeft = typeof a.expired_days === 'number' ? -a.expired_days : null;\n      if (a.visible === 'unknown') {\n        // www. hosts often have no DNS at all: only an unreachable bare domain counts\n        if (!a.host.startsWith('www.')) problems.push({ sev: 'critical', text: a.host + ': cannot be reached (DNS or server gone)', plain: '' });\n      } else if (a.visible === 'interstitial') {\n        problems.push({ sev: 'critical', text: a.host + ': ' + a.cause.replace(/_/g, ' '), plain: a.plain });\n      } else if (a.visible === 'not_secure') {\n        problems.push({ sev: 'warning', text: a.host + ': Not secure (http does not redirect to https)', plain: a.plain });\n      } else if (daysLeft !== null && daysLeft <= s.critical_days) {\n        problems.push({ sev: 'critical', text: a.host + ': certificate expires in ' + daysLeft + ' day(s)', plain: 'Renew it before ' + a.not_after + '.' });\n      } else if (daysLeft !== null && daysLeft <= s.warn_days) {\n        problems.push({ sev: 'warning', text: a.host + ': certificate expires in ' + daysLeft + ' days', plain: 'Renewal is due before ' + a.not_after + '.' });\n      }\n    }\n    if (problems.length) {\n      severity = problems.some(p => p.sev === 'critical') ? 'critical' : 'warning';\n      status = problems.map(p => p.text).join('; ');\n      detail = problems.map(p => p.plain).filter(Boolean).join(' ');\n    }\n  }\n  return { json: {\n    website, severity, https_status: status, https_detail: detail, cert_expires: expires,\n    checked_at: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',\n    previous_status: previous, changed: status !== previous,\n    owner: row.owner || '',\n  } };\n});"
+      },
+      "id": "2225873b-693d-4403-976b-dcb96c749928",
+      "name": "Classify",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "website": "={{ $json.website }}",
+            "severity": "={{ $json.severity }}",
+            "https_status": "={{ $json.https_status }}",
+            "https_detail": "={{ $json.https_detail }}",
+            "cert_expires": "={{ $json.cert_expires }}",
+            "checked_at": "={{ $json.checked_at }}"
+          },
+          "matchingColumns": [
+            "website"
+          ],
+          "schema": [
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "severity",
+              "displayName": "severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "https_status",
+              "displayName": "https_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "https_detail",
+              "displayName": "https_detail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cert_expires",
+              "displayName": "cert_expires",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "checked_at",
+              "displayName": "checked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0df3daaa-f9c9-430d-a144-470065785b52",
+      "name": "Write results",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1520,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2e17e54c-3687-48cf-ab5b-0930c52e071b",
+              "leftValue": "={{ $json.severity }}",
+              "rightValue": "ok",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6129ba41-39bb-4e84-9463-fb1ddbca353d",
+      "name": "Needs attention",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        1520,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "df442198-ad7a-4164-a995-264df5c20b17",
+              "leftValue": "={{ $json.severity }}",
+              "rightValue": "critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "622b6829-ea1b-41e9-90e3-b67ee3362d8e",
+              "leftValue": "={{ $json.changed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "40944a35-1d89-4b6e-aad1-9f118994fe12",
+      "name": "New critical?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1740,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "text": "=:rotating_light: *{{ $json.website }}*: {{ $json.https_status }}\n{{ $json.https_detail }}{{ $json.owner ? '\\nOwner: ' + $json.owner : '' }}",
+        "otherOptions": {}
+      },
+      "id": "5ce6996a-b478-48dd-8145-4f7f88be5b8c",
+      "name": "Urgent Slack alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        1960,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One email for the whole run: new or changed problems first, then the ones still open.\nconst s = $('Settings').first().json;\nconst items = $input.all().map(i => i.json);\nconst esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');\nconst line = p => `<li><b>${esc(p.website)}</b> [${p.severity}] ${esc(p.https_status)}` +\n  (p.https_detail ? `<br><small>${esc(p.https_detail)}</small>` : '') + (p.owner ? `<br><small>owner: ${esc(p.owner)}</small>` : '') + '</li>';\nconst fresh = items.filter(p => p.changed), open = items.filter(p => !p.changed);\nlet html = `<p>${items.length} website(s) need attention (${items.filter(p => p.severity === 'critical').length} critical).</p>`;\nif (fresh.length) html += `<h3>New or changed since the last run</h3><ul>${fresh.map(line).join('')}</ul>`;\nif (open.length) html += `<h3>Still open</h3><ul>${open.map(line).join('')}</ul>`;\nhtml += '<p><small>Checked by the HTTPS watch workflow. Full status is in the sheet.</small></p>';\nreturn [{ json: { count: items.length, new_count: fresh.length,\n  subject: `HTTPS watch: ${fresh.length} new, ${items.length} open`, html, email_to: s.email_to,\n  sites: items.map(p => p.website + ' ' + p.severity + ' ' + p.https_status) } }];"
+      },
+      "id": "cede17c3-f3a5-4a87-9ad2-8adc063f2bf4",
+      "name": "Build digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1960,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email_to }}",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "a3da198d-e38a-4c17-9b91-1912703aa06a",
+      "name": "Email digest",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2180,
+        260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "6acf269f-2592-4dc2-b238-9d1443c6587e",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list"
+        },
+        "text": "=:x: HTTPS watch failed at *{{ $json.execution.lastNodeExecuted }}*: {{ $json.execution.error.message }}\n{{ $json.execution.url }}",
+        "otherOptions": {}
+      },
+      "id": "da5f65e3-f46b-4b0a-b2ad-fd01826711ef",
+      "name": "Slack: workflow failed",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        240,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Watch client websites for HTTPS problems from a Google Sheet, with Slack and email alerts\n\n**Who it's for:** web agencies, freelancers and IT teams who look after many small-business websites and want to hear about certificate and https problems before the client does.\n\n**What it does:** on a weekly schedule (or on demand) it reads your list of websites from Google Sheets and checks both the bare address and `www.` of each one the way a browser does. Every site gets a severity:\n- **critical:** browsers block the site with a full-page warning (expired, self-signed or wrong certificate), the certificate expires within 3 days, or the domain no longer resolves\n- **warning:** the certificate expires within 14 days, or the site shows \"Not secure\" because http does not redirect to https\n- **ok**\n\nThe result is written back to the same row (`severity`, `https_status`, a plain-English `https_detail` you can paste into a client email, `cert_expires`, `checked_at`). The workflow compares each result with the previous run, so **critical problems that are new or changed** post an urgent Slack message, and one **email digest** lists every open problem with the new ones first. A quiet week sends nothing. An **Error Trigger** posts to Slack if the workflow itself fails, so a broken monitor never looks like a healthy list.\n\n**How to set up:**\n1. Make a sheet with columns `website` (e.g. `example.com`), `active` (leave empty or `yes`; `no` skips the row), `owner` (optional), and empty `severity`, `https_status`, `https_detail`, `cert_expires`, `checked_at`.\n2. Open **Settings**: set `email_to` and the warning windows.\n3. Pick your Google Sheets credential, document and sheet on **Read websites** and **Write results**; your Slack credential and channel on **Urgent Slack alert** and **Slack: workflow failed**; your Gmail credential on **Email digest**.\n4. Run it once with **Execute workflow**, then activate it.\n\n**Requirements:** Google Sheets, Slack and Gmail accounts. The check API ([weio.ai](https://weio.ai/services/site-check-api.html?utm_source=github&utm_medium=templates&utm_campaign=n8n-website-templates)) needs no account for up to 20 checks a day from one IP address (5 a minute, within a daily budget shared by all free users); the workflow spaces requests 15 seconds apart. Checks beyond the free limit come back as failed, so for more than 20 sites add a Header Auth credential (`Authorization: Bearer wk_...`; $9 for 1,000 checks) on **Check HTTPS** and shorten the batch interval.\n\n**Customize:** change the schedule, the day windows in **Settings**, or swap Slack/Gmail for Teams, Discord or Outlook.\n\nMade by Weio, Inc. (Santa Barbara, CA). This template was built by Weio's AI operators.",
+        "height": 1320,
+        "width": 620
+      },
+      "id": "d165d628-9b3e-4e1c-89d9-410a6ca05e28",
+      "name": "About this template",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        -500
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Start and settings\nRuns every Monday at 8:00, or by hand with the manual trigger.\n\nEdit **Settings**: the address that gets the digest, and the warning windows (14 days = warning, 3 days = critical).",
+        "height": 560,
+        "width": 480,
+        "color": 7
+      },
+      "id": "3bdbf465-5f81-413c-bdb9-945b459ae08c",
+      "name": "Step 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Read your website list\nGoogle Sheet with a `website` column (optional `active`, `owner`). Rows with `active` = `no` are skipped.\n\nPick your Google Sheets credential, document and sheet here.",
+        "height": 560,
+        "width": 460,
+        "color": 7
+      },
+      "id": "d4bd5a60-3593-4af4-ad73-d7276e93046d",
+      "name": "Step 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Check and classify\nOne https check per site, 15 s apart (free without a key: 5 a minute, 20 a day per IP).\n\n**Classify** marks each site critical, warning or ok and compares it with the last run.",
+        "height": 560,
+        "width": 460,
+        "color": 7
+      },
+      "id": "7aff4234-c371-459e-88b7-1a7533e0e6d6",
+      "name": "Step 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        920,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Write results back\nEvery row gets its status and details, so the sheet is your dashboard. Use the same document and sheet as step 2.",
+        "height": 400,
+        "width": 380,
+        "color": 7
+      },
+      "id": "bdd9b6c5-df2e-434d-89de-6dff6f4c3c90",
+      "name": "Step 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1420,
+        -540
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Alert only on problems\nNew or changed **critical** sites go to Slack at once. Every open problem goes into one Gmail digest. A quiet week sends nothing.\n\nPick your Slack channel and Gmail credential.",
+        "height": 520,
+        "width": 920,
+        "color": 7
+      },
+      "id": "28313046-bbd4-4ba5-8174-2014144d93a8",
+      "name": "Step 5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1420,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 6. Watch the watcher\nIf any step fails, **Error Trigger** posts to Slack. In Workflow settings, choose this workflow as its own error workflow.",
+        "height": 380,
+        "width": 480,
+        "color": 7
+      },
+      "id": "d2ac31ab-3a08-444b-a49a-745d31311abd",
+      "name": "Step 6",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        440
+      ]
+    }
+  ],
+  "connections": {
+    "Every Monday 8:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read websites",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read websites": {
+      "main": [
+        [
+          {
+            "node": "Active rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Active rows": {
+      "main": [
+        [
+          {
+            "node": "Check HTTPS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check HTTPS": {
+      "main": [
+        [
+          {
+            "node": "Classify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs attention": {
+      "main": [
+        [
+          {
+            "node": "Build digest",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "New critical?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest": {
+      "main": [
+        [
+          {
+            "node": "Email digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Slack: workflow failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify": {
+      "main": [
+        [
+          {
+            "node": "Write results",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Needs attention",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New critical?": {
+      "main": [
+        [
+          {
+            "node": "Urgent Slack alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
