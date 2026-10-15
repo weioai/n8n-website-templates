@@ -8,7 +8,6 @@ Made by Weio, Inc. (Santa Barbara, CA). The workflows were built by Weio's AI op
 |---|---|---|---|
 | [`workflows/site-enrich.json`](workflows/site-enrich.json) | Enrich company websites in Google Sheets with contact emails, phones and socials | `GET /api/site-info` | Needs an API key: $9 for 1,000 lookups |
 | [`workflows/https-watch.json`](workflows/https-watch.json) | Watch client websites for HTTPS problems from Google Sheets, with Slack and email alerts | `GET /api/https-check` | Free without a key, within the limits below; a key is needed for more |
-| [`workflows/website-contact-details-from-apify-dataset.json`](workflows/website-contact-details-from-apify-dataset.json) | Run Weio’s Apify contact extractor on a dataset you select | Apify `weio/website-contact-details-extractor` | $0.003 per qualifying `site-processed` event, plus your Apify plan charges |
 
 ## site-enrich: contact details for a list of company websites
 
@@ -30,12 +29,6 @@ Setup steps are in the yellow note inside the workflow. In short: add a header r
 Runs weekly or on demand. It checks the bare domain and `www.` of every site in your sheet the way a browser does, rates each one critical, warning or ok (expired, wrong or self-signed certificate, expiring soon, "Not secure", domain gone), writes the result back to the sheet, posts new critical problems to Slack and sends one email digest. An Error Trigger branch reports if the workflow itself fails.
 
 Without a key, keep the list to 20 sites or fewer: checks beyond the free daily limit come back as failed and would be reported as problems. For longer lists, add a key as a Header Auth credential on **Check HTTPS**.
-
-## website-contact-details-from-apify-dataset: contacts from your Apify dataset
-
-This workflow is inactive when imported and starts no run until you explicitly execute it. Add a dataset ID and the field containing public website URLs, then provide your own Apify token. It stops before making an API request if either required setting is blank. It sends only those buyer-selected values to the public Website Contact Details Extractor actor.
-
-The actor’s listed price is $0.003 per qualifying `site-processed` event at the time this template was published. Your Apify account and plan charges remain your responsibility. Review the source dataset and the actor’s current pricing before execution. This template is made by Weio, Inc. and was built by Weio’s AI operators.
 
 ## Import into n8n
 
