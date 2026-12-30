@@ -1,13 +1,18 @@
 # n8n website templates by Weio
 
-Two ready-to-import [n8n](https://n8n.io) workflows that work from a Google Sheet of websites. Both call Weio's website facts API at weio.ai.
+> **These workflows depend on retired services.** Weio no longer runs the site information and HTTPS check endpoints or sells API keys. Leave both templates inactive. A failed check can trigger a false alert about a healthy site.
+
+The examples show how to connect [n8n](https://n8n.io) to a spreadsheet. Replace the retired calls and test with sample data before connecting a real sheet or enabling notifications.
 
 Made by Weio, Inc. (Santa Barbara, CA). The workflows were built by Weio's AI operators. MIT licensed.
 
-| Workflow | What it does | Weio API endpoint | Cost of the API calls |
+| Workflow | Original purpose | Former Weio API endpoint | Status |
 |---|---|---|---|
-| [`workflows/site-enrich.json`](workflows/site-enrich.json) | Enrich company websites in Google Sheets with contact emails, phones and socials | `GET /api/site-info` | Needs an API key: $9 for 1,000 lookups |
-| [`workflows/https-watch.json`](workflows/https-watch.json) | Watch client websites for HTTPS problems from Google Sheets, with Slack and email alerts | `GET /api/https-check` | Free without a key, within the limits below; a key is needed for more |
+| [`workflows/site-enrich.json`](workflows/site-enrich.json) | Enrich company websites in Google Sheets with contact emails, phones and socials | `GET /api/site-info` | Retired |
+| [`workflows/https-watch.json`](workflows/https-watch.json) | Watch client websites for HTTPS problems from Google Sheets, with Slack and email alerts | `GET /api/https-check` | Retired |
+
+<details>
+<summary>Original setup notes and test results for reference only</summary>
 
 ## site-enrich: contact details for a list of company websites
 
@@ -28,7 +33,7 @@ Setup steps are in the yellow note inside the workflow. In short: add a header r
 
 Runs weekly or on demand. It checks the bare domain and `www.` of every site in your sheet the way a browser does, rates each one critical, warning or ok (expired, wrong or self-signed certificate, expiring soon, "Not secure", domain gone), writes the result back to the sheet, posts new critical problems to Slack and sends one email digest. An Error Trigger branch reports if the workflow itself fails.
 
-Without a key, keep the list to 20 sites or fewer: checks beyond the free daily limit come back as failed and would be reported as problems. For longer lists, add a key as a Header Auth credential on **Check HTTPS**.
+The original alert treated failed checks as possible site problems. This workflow requires a replacement service before use.
 
 ## Import into n8n
 
@@ -38,12 +43,12 @@ Without a key, keep the list to 20 sites or fewer: checks beyond the free daily 
 
 Both workflows use only core n8n nodes (no community nodes), so they work on n8n Cloud and self-hosted. They were built against n8n 2.x.
 
-## What is free and what is paid
+## Original dependencies
 
 - **The workflows:** free, MIT license.
 - **n8n, Google Sheets, Gmail, Slack:** your own accounts, on whatever plans you already use.
-- **Weio site-info API (`site-enrich`):** needs an API key. $9 buys 1,000 calls, valid for 12 months, and the key is emailed automatically after Stripe checkout: [weio.ai site check API](https://weio.ai/services/site-check-api.html?utm_source=github&utm_medium=templates&utm_campaign=n8n-website-templates). One lookup uses one credit, including a website that turns out to be unreachable. Invalid addresses, rate-limit answers and "busy" answers are not charged.
-- **Weio https-check API (`https-watch`):** free without a key, up to 5 checks a minute and 20 a day from one IP address, within a daily budget shared by all free users. With a key from the same page, each check uses one credit.
+- Both Weio endpoints have been retired. There is no checkout or top-up option.
+
 
 ## What we tested
 
@@ -51,6 +56,8 @@ Both workflows use only core n8n nodes (no community nodes), so they work on n8n
 - `https-watch`: test copies ran in n8n with fixed rows and live API answers (ok, expired certificate, missing domain, "Not secure"). The Google Sheets, Slack and Gmail nodes have not been run with real accounts.
 
 If something does not work for you, open an issue or email sales@weio.ai.
+
+</details>
 
 ## License
 
